@@ -114,8 +114,31 @@
 #define  INTEL6_RC7							4
 
 
+
+// Gen9 (Skylake to Comet Lake) render standby, register names as in Linux i915
+#define GEN9_FORCEWAKE_RENDER				0xA278
+#define GEN9_FORCEWAKE_ACK_RENDER			0x0D84
+#define GEN9_FORCEWAKE_MEDIA				0xA270
+#define GEN9_FORCEWAKE_ACK_MEDIA			0x0D88
+#define GEN9_FORCEWAKE_BLITTER				0xA188
+#define GEN9_FORCEWAKE_ACK_BLITTER			0x130044
+#define  GEN9_FORCEWAKE_KERNEL				(1 << 0)
+#define  INTEL_MASKED_BIT_ENABLE(bit)		(((bit) << 16) | (bit))
+#define  INTEL_MASKED_BIT_DISABLE(bit)		((bit) << 16)
+#define GEN9_MEDIA_PG_IDLE_HYSTERESIS		0xA0C4
+#define GEN9_RENDER_PG_IDLE_HYSTERESIS		0xA0C8
+#define GEN9_PG_ENABLE						0xA210
+#define  GEN9_RENDER_PG_ENABLE				(1 << 0)
+#define  GEN9_MEDIA_PG_ENABLE				(1 << 1)
+#define GEN9_RING_MAX_IDLE(base)			((base) + 0x54)
+#define GEN9_RENDER_RING_BASE				0x02000
+#define GEN9_BSD_RING_BASE					0x12000
+#define GEN9_VEBOX_RING_BASE				0x1a000
+#define GEN9_BLT_RING_BASE					0x22000
+
 status_t intel_en_gating(intel_info &info);
 status_t intel_en_downclock(intel_info &info);
+void intel_power_uninit(intel_info &info);
 
 
 #endif /* _INTEL_POWER_H_ */
