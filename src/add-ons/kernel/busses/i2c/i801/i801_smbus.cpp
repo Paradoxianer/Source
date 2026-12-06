@@ -44,6 +44,7 @@ acpi_module_info* gACPI;
 
 static const uint16 kSupportedDevices[] = {
 	0x9d23,		// Sunrise Point-LP (6th/7th gen Core U/Y), Vol 1 table 2-1
+	0x02a3,		// Comet Lake PCH-LP (10th gen Core U)
 	0
 };
 
@@ -53,6 +54,7 @@ static const uint16 kSupportedDevices[] = {
 // driver to the PCH SMBus on these systems.
 static const char* kInterTouchPnpIds[] = {
 	"LEN2050",	// ThinkPad X270
+	"SYN1221",	// Clevo N141CU (Synaptics TM3175-002)
 	NULL
 };
 
