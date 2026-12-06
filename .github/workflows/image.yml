@@ -119,7 +119,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f .github/toolchain.pin ]; then . .github/toolchain.pin; fi
-          OWNER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
+          # Fork test build: use the public RenkuOS toolchain image.
+          OWNER=renkuos
           echo "image=ghcr.io/${OWNER}/cross-compiler:${{ matrix.arch }}-${BUILDTOOLS_REV:-master}" >> "$GITHUB_OUTPUT"
 
       # The package set is determined entirely by the repository definition
