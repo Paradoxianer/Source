@@ -940,6 +940,8 @@ intel_extreme_uninit(intel_info &info)
 {
 	CALLED();
 
+	intel_power_uninit(info);
+
 	if (!info.fake_interrupts && info.shared_info->vblank_sem > 0) {
 		// disable interrupt generation
 		if (info.device_type.Generation() >= 8) {

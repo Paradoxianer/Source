@@ -65,10 +65,115 @@ intel_en_gating(intel_info &info)
 }
 
 
+static bool
+gen9_forcewake(intel_info &info, bool wake)
+{
+	static const uint32 kDomains[][2] = {
+		{ GEN9_FORCEWAKE_RENDER, GEN9_FORCEWAKE_ACK_RENDER },
+		{ GEN9_FORCEWAKE_MEDIA, GEN9_FORCEWAKE_ACK_MEDIA },
+		{ GEN9_FORCEWAKE_BLITTER, GEN9_FORCEWAKE_ACK_BLITTER },
+	};
+
+	bool ok = true;
+	for (size_t i = 0; i < B_COUNT_OF(kDomains); i++) {
+		write32(info, kDomains[i][0], wake
+			? INTEL_MASKED_BIT_ENABLE(GEN9_FORCEWAKE_KERNEL)
+			: INTEL_MASKED_BIT_DISABLE(GEN9_FORCEWAKE_KERNEL));
+		if (!wake)
+			continue;
+
+		bigtime_t timeout = system_time() + 50000;
+		while ((read32(info, kDomains[i][1]) & GEN9_FORCEWAKE_KERNEL) == 0) {
+			if (system_time() > timeout) {
+				ERROR("%s: forcewake 0x%" B_PRIx32 " not acknowledged\n",
+					__func__, kDomains[i][0]);
+				ok = false;
+				break;
+			}
+			spin(10);
+		}
+	}
+	return ok;
+}
+
+
+static timer sRC6CheckTimer;
+static intel_info* sRC6CheckInfo;
+
+
+static int32
+gen9_rc6_check(timer* /*timer*/)
+{
+	// The counter runs in units of 1.28 us. Close to 10 s means the GPU
+	// slept almost the whole time.
+	uint32 residency = read32(*sRC6CheckInfo, INTEL6_GT_GFX_RC6);
+	dprintf("intel_extreme: RC6 residency 10 s after enabling: %" B_PRIu32
+		" ms\n", (uint32)((uint64)residency * 128 / 100000));
+	return B_HANDLED_INTERRUPT;
+}
+
+
+static status_t
+gen9_enable_rc6(intel_info &info)
+{
+	ERROR("%s: Enabling Gen9 RC6 render standby\n", __func__);
+
+	if (!gen9_forcewake(info, true)) {
+		gen9_forcewake(info, false);
+		return B_ERROR;
+	}
+
+	write32(info, INTEL6_RC_CONTROL, 0);
+	write32(info, INTEL6_RC_STATE, 0);
+
+	write32(info, INTEL6_RC6_WAKE_RATE_LIMIT, 54 << 16);
+	write32(info, INTEL6_RC_EVALUATION_INTERVAL, 125000);	// 125000 * 1.28 us
+	write32(info, INTEL6_RC_IDLE_HYSTERSIS, 25);
+
+	static const uint32 kRings[] = { GEN9_RENDER_RING_BASE,
+		GEN9_BSD_RING_BASE, GEN9_VEBOX_RING_BASE, GEN9_BLT_RING_BASE };
+	for (size_t i = 0; i < B_COUNT_OF(kRings); i++)
+		write32(info, GEN9_RING_MAX_IDLE(kRings[i]), 10);
+
+	write32(info, INTEL6_RC_SLEEP, 0);
+
+	// coarse power gating of the render and media wells
+	write32(info, GEN9_MEDIA_PG_IDLE_HYSTERESIS, 250);
+	write32(info, GEN9_RENDER_PG_IDLE_HYSTERESIS, 250);
+
+	write32(info, INTEL6_RC6_THRESHOLD, 37500);	// 37.5 of 125 ms per interval
+
+	// WaRsDisableCoarsePowerGating: Skylake GT3/GT4 hang with power gating
+	// next to RC6; leave it off on all Skylake to be safe.
+	if (!info.device_type.InGroup(INTEL_GROUP_SKY)) {
+		write32(info, GEN9_PG_ENABLE,
+			GEN9_RENDER_PG_ENABLE | GEN9_MEDIA_PG_ENABLE);
+	}
+
+	write32(info, INTEL6_RC_CONTROL, INTEL6_RC_CTL_HW_ENABLE
+		| INTEL6_RC_CTL_RC6_ENABLE | INTEL6_RC_CTL_EI_MODE(1));
+
+	gen9_forcewake(info, false);
+
+	if (sRC6CheckInfo == NULL) {
+		sRC6CheckInfo = &info;
+		add_timer(&sRC6CheckTimer, gen9_rc6_check, 10000000,
+			B_ONE_SHOT_RELATIVE_TIMER);
+	}
+
+	return B_OK;
+}
+
+
 status_t
 intel_en_downclock(intel_info &info)
 {
 	CALLED();
+
+	if (info.device_type.Generation() == 9
+		&& info.device_type.InFamily(INTEL_FAMILY_LAKE)) {
+		return gen9_enable_rc6(info);
+	}
 
 	if (!info.device_type.InGroup(INTEL_GROUP_SNB)
 		&& !info.device_type.InGroup(INTEL_GROUP_IVB)) {
@@ -175,4 +280,14 @@ intel_en_downclock(intel_info &info)
 	write32(info, INTEL6_PMINTRMSK, 0);
 
 	return B_OK;
+}
+
+
+void
+intel_power_uninit(intel_info &info)
+{
+	if (sRC6CheckInfo == &info) {
+		cancel_timer(&sRC6CheckTimer);
+		sRC6CheckInfo = NULL;
+	}
 }
