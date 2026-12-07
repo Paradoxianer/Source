@@ -99,16 +99,27 @@ gen9_forcewake(intel_info &info, bool wake)
 
 static timer sRC6CheckTimer;
 static intel_info* sRC6CheckInfo;
+static uint32 sRC6StartResidency;
+static bigtime_t sRC6StartTime;
 
 
 static int32
 gen9_rc6_check(timer* /*timer*/)
 {
-	// The counter runs in units of 1.28 us. Close to 10 s means the GPU
-	// slept almost the whole time.
-	uint32 residency = read32(*sRC6CheckInfo, INTEL6_GT_GFX_RC6);
-	dprintf("intel_extreme: RC6 residency 10 s after enabling: %" B_PRIu32
-		" ms\n", (uint32)((uint64)residency * 128 / 100000));
+	// The counter runs in units of 1.28 us and is not reset by a warm
+	// reboot, so only the difference since enabling means anything. It
+	// wraps after about 91 minutes, which unsigned subtraction handles.
+	uint32 residency = read32(*sRC6CheckInfo, INTEL6_GT_GFX_RC6)
+		- sRC6StartResidency;
+	uint32 residencyMs = (uint32)((uint64)residency * 128 / 100000);
+	uint32 elapsedMs = (uint32)((system_time() - sRC6StartTime) / 1000);
+	uint32 rcState = read32(*sRC6CheckInfo, INTEL6_GT_CORE_STATUS)
+		& INTEL6_RCn_MASK;
+	dprintf("intel_extreme: RC6 residency %" B_PRIu32 " of %" B_PRIu32
+		" ms (%" B_PRIu32 "%%), GT now in %s\n", residencyMs, elapsedMs,
+		elapsedMs > 0 ? residencyMs * 100 / elapsedMs : 0,
+		rcState == INTEL6_RC6 ? "RC6" : rcState == INTEL6_RC0 ? "RC0"
+			: "another RC state");
 	return B_HANDLED_INTERRUPT;
 }
 
@@ -157,6 +168,8 @@ gen9_enable_rc6(intel_info &info)
 
 	if (sRC6CheckInfo == NULL) {
 		sRC6CheckInfo = &info;
+		sRC6StartResidency = read32(info, INTEL6_GT_GFX_RC6);
+		sRC6StartTime = system_time();
 		add_timer(&sRC6CheckTimer, gen9_rc6_check, 10000000,
 			B_ONE_SHOT_RELATIVE_TIMER);
 	}
