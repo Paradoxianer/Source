@@ -38,6 +38,7 @@
 // with the RMI4 driver.
 static const char* const kSynapticsInterTouchPnpIds[] = {
 	"LEN2050",	// ThinkPad X270 (TM3075-008)
+	"SYN1221",	// Clevo N141CU (TM3175-002)
 	NULL
 };
 
